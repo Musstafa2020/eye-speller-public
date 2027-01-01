@@ -30,8 +30,23 @@ button:disabled{opacity:.45}
 #stop{background:#c9362c;border-color:#c9362c}
 .row span{border-radius:10px}
 .row{border-radius:14px}
-</style></head><body>
-<div id="eyes">Version 21</div>
+#q{position:fixed;top:8px;right:8px;width:46px;padding:0;font-size:1.4rem;z-index:1}
+dialog{background:#0d2440;color:#f5f7fa;border:1px solid #3a6694;border-radius:16px;max-width:560px;font-size:1.1rem}
+dialog::backdrop{background:#000a}
+</style></head><body><button id="q" aria-label="How to use">?</button>
+<dialog id="rules"><h2>How to use</h2><ul>
+<li>Rows light up one at a time. <b>Look up</b> to open a row.</li>
+<li>Look back to centre, then <b>look up</b> again to pick a letter or word.</li>
+<li><b>Look down</b> to leave a row.</li>
+<li>Between rows, <b>look down and hold about 1.5 seconds</b> to delete a letter.</li>
+<li><b>Rest</b> pauses. Look up and hold 2 seconds to resume.</li>
+<li><b>Blink to select</b> (if on): close both eyes about 1 second.</li>
+<li><b>Help</b> only beeps and speaks on this device. It is not a call system.</li>
+<li><b>Start</b> begins, <b>Stop</b> halts. <b>▲ ▼</b> work by touch.</li>
+<li>Keep the iPad upright at eye level with light on the face. Recalibrate if looks are missed.</li>
+<li>Stop if the eyes get tired.</li>
+</ul><form method="dialog"><button>Close</button></form></dialog>
+<div id="eyes">Version 24</div>
 <div id="msg" aria-live="polite"></div>
 <p id="status">Press Start. Arrow up selects, arrow down goes back or deletes.</p>
 <div id="grid"></div>
@@ -41,6 +56,7 @@ button:disabled{opacity:.45}
 <details><summary>Settings and profiles</summary>
 <p><select id="prof" aria-label="Calibration profile"></select> <button id="save">Save profile</button> <button id="del">Delete profile</button></p>
 <p><label>Look up: <select id="eu"><option value="1">normal</option><option value=".75">easier</option><option value="1.4">harder</option></select></label> <label>Look down: <select id="ed"><option value="1">normal</option><option value=".75">easier</option><option value="1.4">harder</option></select></label> <label>Hold look (seconds) <input id="hold" type="number" value="0.3" min="0.2" max="2" step="0.1" style="width:4em"></label></p>
+<p><label>Family voice: <select id="ph"></select></label> <button id="rec">Record</button> <button id="hear">Play</button> <button id="rm">Delete recording</button></p>
 </details>
 <canvas id="ov"></canvas><div id="cap"></div>
 <video id="video" muted playsinline></video>
@@ -69,7 +85,10 @@ function draw(){
   [...$('grid').children].forEach((d,i)=>{d.classList.toggle('on',running&&!resting&&i===r&&c<0);[...d.children].forEach((s,j)=>s.classList.toggle('on',running&&!resting&&i===r&&j===c))});
   $('msg').textContent=text;
 }
-const say=t=>{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=lang==='ar'?'ar-SA':'en-US';speechSynthesis.speak(u)};
+let clips={};try{clips=JSON.parse(localStorage.getItem('eyeClips'))||{}}catch{}
+async function play(list){audio??=new AudioContext();await audio.resume();let at=audio.currentTime;
+  for(const k of list){const buf=await audio.decodeAudioData(await (await fetch(clips[k])).arrayBuffer()),n=audio.createBufferSource();n.buffer=buf;n.connect(audio.destination);n.start(at);at+=buf.duration}}
+const say=t=>{speechSynthesis.cancel();const parts=clips[t]?[t]:t.trim().split(/\s+/);if(parts.every(k=>clips[k])){play(parts);return}const u=new SpeechSynthesisUtterance(t);u.lang=lang==='ar'?'ar-SA':'en-US';speechSynthesis.speak(u)};
 function beep(){for(let i=0;i<6;i++){const o=audio.createOscillator();o.frequency.value=880;o.connect(audio.destination);o.start(audio.currentTime+i*.5);o.stop(audio.currentTime+i*.5+.3)}}
 function choose(k,sugg){
   const p=LANG[lang].say,cmd=sugg?'':CMD[k];
@@ -98,7 +117,22 @@ setInterval(()=>{
   else{c=(c+1)%rows[r].length;if(c===0&&++loops>=2){c=-1;loops=0}}
   draw();
 },100);
-const reset=()=>{r=0;c=-1;last=performance.now();build();draw()};
+let recorder=null;
+function phrases(){const L=LANG[lang],keep=$('ph').value;const all=[...new Set([...L.rows[0].slice(0,2),L.say.help,L.say.pain,...L.words])];
+  $('ph').replaceChildren(...all.map(w=>new Option((clips[w]?'✓ ':'')+w,w)));if(all.includes(keep))$('ph').value=keep}
+$('rec').onclick=async()=>{
+  if(recorder){recorder.stop();return}
+  try{const mic=await navigator.mediaDevices.getUserMedia({audio:true}),key=$('ph').value,bits=[];
+    recorder=new MediaRecorder(mic);recorder.ondataavailable=e=>bits.push(e.data);
+    recorder.onstop=()=>{mic.getTracks().forEach(t=>t.stop());const f=new FileReader();
+      f.onload=()=>{clips[key]=f.result;try{localStorage.setItem('eyeClips',JSON.stringify(clips));$('status').textContent='Saved recording.'}catch{$('status').textContent='Storage is full. This recording lasts until you close the page.'}phrases()};
+      f.readAsDataURL(new Blob(bits,{type:recorder.mimeType}));recorder=null;$('rec').textContent='Record'};
+    recorder.start();$('rec').textContent='Stop recording'}
+  catch(e){$('status').textContent='Microphone failed: '+e.message}
+};
+$('hear').onclick=()=>say($('ph').value);
+$('rm').onclick=()=>{delete clips[$('ph').value];try{localStorage.setItem('eyeClips',JSON.stringify(clips))}catch{}phrases()};
+const reset=()=>{phrases();r=0;c=-1;last=performance.now();build();draw()};
 $('sug').onclick=()=>{suggest=!suggest;$('sug').textContent='Word suggestions: '+(suggest?'on':'off');reset()};
 $('lng').onclick=()=>{lang=lang==='en'?'ar':'en';text='';$('lng').textContent=lang==='en'?'عربي سوداني':'English';reset()};
 $('blk').onclick=()=>{blinkOn=!blinkOn;$('blk').textContent='Blink to select: '+(blinkOn?'on':'off')};
@@ -114,6 +148,10 @@ $('save').onclick=()=>{if(!limits){$('status').textContent='Calibrate with the c
 $('del').onclick=()=>{const n=$('prof').value;if(!n||!confirm('Delete '+n+'?'))return;delete profiles[n];store();list()};
 list();
 build();
+setTimeout(()=>phrases());
+let was=false;
+$('q').onclick=()=>{was=running;running=false;draw();$('rules').showModal()};
+$('rules').onclose=()=>{running=was;last=performance.now();draw()};
 $('u').onclick=()=>gesture('up');$('d').onclick=()=>gesture('down');
 $('stop').onclick=()=>{running=false;resting=false;speechSynthesis.cancel();audio?.close();audio=null;c=-1;draw();$('status').textContent='Stopped. Tap Start to continue.'};
 $('start').onclick=()=>{say(' ');audio??=new AudioContext();running=true;resting=false;r=0;c=-1;last=performance.now();document.activeElement.blur();draw()};
@@ -157,8 +195,8 @@ $('cam').onclick=async()=>{
         if(d!==dir){dir=d;since=t}
         if(!d&&t-since>250)armed=true;
         holding=!!d&&armed;
-        $('eyes').textContent='Version 21. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(pos==='Position is good'?'':'. '+pos)+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+L.up.toFixed(2))+(blinkOn?'. Eyes closed '+closed.toFixed(2)+', needs 0.45':'');
-        if(holding&&t-since>(resting?2000:$('hold').value*1000)){armed=false;holding=false;gesture(d)}
+        $('eyes').textContent='Version 24. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(pos==='Position is good'?'':'. '+pos)+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+L.up.toFixed(2))+(blinkOn?'. Eyes closed '+closed.toFixed(2)+', needs 0.45':'');
+        if(holding&&t-since>(resting?2000:d==='down'&&c<0?Math.max(1500,$('hold').value*1000):$('hold').value*1000)){armed=false;holding=false;gesture(d)}
         if(!shut){shutAt=0;used=false}
         else if(blinkOn){shutAt||=t;
           if(!used){holding=true;if(t-shutAt>(resting?2000:600)){used=true;holding=false;gesture('up')}}}
