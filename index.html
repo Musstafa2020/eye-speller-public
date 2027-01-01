@@ -11,6 +11,7 @@ body{margin:0;padding:98px 16px 16px;background:#06182b;color:#f5f7fa;font:20px/
 button,input{font:inherit;padding:8px 14px}
 video{position:fixed;top:0;left:50%;width:120px;height:90px;object-fit:cover;transform:translateX(-50%) scaleX(-1)}
 </style></head><body>
+<div id="eyes">Version 7</div>
 <div id="msg" aria-live="polite"></div>
 <p id="status">Press Start. Arrow up selects, arrow down goes back or deletes.</p>
 <div id="grid"></div>
@@ -67,13 +68,13 @@ $('cam').onclick=async()=>{
     const {FaceLandmarker,FilesetResolver}=await import(base+'/vision_bundle.mjs');
     const face=await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(base+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},runningMode:'VIDEO',outputFaceBlendshapes:true});
     const v=$('video');v.srcObject=await navigator.mediaDevices.getUserMedia({video:true});await v.play();
-    let now=null,collect=null,limits=null,dir=null,since=0,armed=true;
+    let smooth=null,now=null,collect=null,limits=null,dir=null,since=0,armed=true;
     (function frame(){
       const res=face.detectForVideo(v,performance.now()).faceBlendshapes?.[0];
       now=null;
       if(res){const s=Object.fromEntries(res.categories.map(x=>[x.categoryName,x.score]));
         now=(s.eyeLookUpLeft+s.eyeLookUpRight-s.eyeLookDownLeft-s.eyeLookDownRight)/2;
-        collect?.push(now)}
+        collect?.push(now);smooth=smooth===null?now:smooth*.5+now*.5;if(limits)now=smooth}
       if(limits){
         const t=performance.now();
         let d=null;
@@ -84,15 +85,16 @@ $('cam').onclick=async()=>{
         if(d!==dir){dir=d;since=t}
         if(!d&&t-since>250)armed=true;
         holding=!!d&&armed;
-        if(holding&&t-since>(resting?2000:400)){armed=false;holding=false;gesture(d)}
+        $('eyes').textContent='Version 7. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+limits.up.toFixed(2));
+        if(holding&&t-since>(resting?2000:300)){armed=false;holding=false;gesture(d)}
       }
       requestAnimationFrame(frame);
     })();
     const wait=ms=>new Promise(f=>setTimeout(f,ms));
     const sample=async prompt=>{status(prompt);say(prompt);await wait(2500);collect=[];await wait(2000);const a=collect.sort((x,y)=>x-y);collect=null;if(!a.length)throw new Error('No face seen. Check lighting and camera position');return a[a.length>>1]};
     const mid=await sample('Look straight at the screen'),up=await sample('Look up and hold'),down=await sample('Look down and hold');
-    if(up-mid<.15||mid-down<.15)throw new Error('Up and down were too close to straight ahead. Move the camera to eye level and try again');
-    limits={up:(mid+up)/2,down:(mid+down)/2,upOff:mid+(up-mid)*.3,downOff:mid+(down-mid)*.3};
+    if(up-mid<.08||mid-down<.15)throw new Error('Up and down were too close to straight ahead. Move the camera to eye level and try again');
+    limits={up:mid+(up-mid)*.35,down:(mid+down)/2,upOff:mid+(up-mid)*.2,downOff:mid+(down-mid)*.3};
     status('Calibrated. Press Start.');say('Ready');
   }catch(e){status('Camera setup failed: '+e.message+'. Reload to retry. Arrow keys still work.')}
 };
