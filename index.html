@@ -11,17 +11,17 @@ body{margin:0;padding:98px 16px 16px;background:#06182b;color:#f5f7fa;font:20px/
 .row span.on{background:#ffd23f;color:#06182b}
 button,input,select{font:inherit;padding:8px 14px}
 video,canvas#ov{position:fixed;top:0;left:50%;width:120px;height:90px;object-fit:cover;transform:translateX(-50%) scaleX(-1)}
-canvas#ov{pointer-events:none;background:none}
+canvas#ov{pointer-events:none;background:none;z-index:1}
 body.cal video,body.cal canvas#ov{width:100vw;height:100%;object-fit:contain;background:#000;z-index:2}
-body.cal canvas#ov{background:none}
-#cap{display:none;position:fixed;bottom:0;left:0;right:0;z-index:2;text-align:center;background:#06182b;padding:8px;font-size:1.4rem}
+body.cal canvas#ov{background:none;z-index:3}
+#cap{display:none;position:fixed;bottom:0;left:0;right:0;z-index:4;text-align:center;background:#06182b;padding:8px;font-size:1.4rem}
 body.cal #cap{display:block}
 </style></head><body>
-<div id="eyes">Version 16</div>
+<div id="eyes">Version 18</div>
 <div id="msg" aria-live="polite"></div>
 <p id="status">Press Start. Arrow up selects, arrow down goes back or deletes.</p>
 <div id="grid"></div>
-<p><button id="start">Start</button> <button id="sug">Word suggestions: off</button> <button id="lng">عربي سوداني</button> <button id="blk">Blink to select: off</button> <button id="cam">Use camera</button>
+<p><button id="start">Start</button> <button id="stop">Stop</button> <button id="sug">Word suggestions: off</button> <button id="lng">عربي سوداني</button> <button id="blk">Blink to select: off</button> <button id="cam">Use camera</button>
 <button id="u">▲ Up</button> <button id="d">▼ Down</button>
 <label>Seconds per step <input id="speed" type="number" value="1.8" min="0.8" max="6" step="0.2" style="width:4em"></label></p>
 <p><select id="prof" aria-label="Calibration profile"></select> <button id="save">Save profile</button> <button id="del">Delete profile</button></p>
@@ -99,6 +99,7 @@ $('del').onclick=()=>{const n=$('prof').value;if(!n||!confirm('Delete '+n+'?'))r
 list();
 build();
 $('u').onclick=()=>gesture('up');$('d').onclick=()=>gesture('down');
+$('stop').onclick=()=>{running=false;resting=false;speechSynthesis.cancel();audio?.close();audio=null;c=-1;draw();$('status').textContent='Stopped. Tap Start to continue.'};
 $('start').onclick=()=>{say(' ');audio??=new AudioContext();running=true;resting=false;r=0;c=-1;last=performance.now();document.activeElement.blur();draw()};
 addEventListener('keydown',e=>{const d={ArrowUp:'up',ArrowDown:'down'}[e.key];if(d){e.preventDefault();if(!e.repeat)gesture(d)}});
 
@@ -118,7 +119,7 @@ $('cam').onclick=async()=>{
       const ov=$('ov'),x=ov.getContext('2d'),pts=out.faceLandmarks?.[0];
       if(ov.width!==v.videoWidth){ov.width=v.videoWidth;ov.height=v.videoHeight}
       x.clearRect(0,0,ov.width,ov.height);
-      if(pts){x.strokeStyle='#ffd23f';x.lineWidth=ov.width/250;for(const i of [468,473]){const p=pts[i];if(!p)continue;const X=p.x*ov.width,Y=p.y*ov.height,r=ov.width/50;x.beginPath();x.arc(X,Y,r,0,7);x.moveTo(X-r*1.6,Y);x.lineTo(X+r*1.6,Y);x.moveTo(X,Y-r*1.6);x.lineTo(X,Y+r*1.6);x.stroke()}}
+      if(pts){x.strokeStyle='#ffd23f';x.lineWidth=ov.width/250;for(const i of [468,473]){const p=pts[i];if(!p)continue;const X=p.x*ov.width,Y=p.y*ov.height,q=pts[i+1],r=q?Math.hypot(q.x*ov.width-X,q.y*ov.height-Y):ov.width/50;x.fillStyle='rgba(255,210,63,.35)';x.beginPath();x.arc(X,Y,r,0,7);x.fill();x.beginPath();x.arc(X,Y,r,0,7);x.moveTo(X-r*1.6,Y);x.lineTo(X+r*1.6,Y);x.moveTo(X,Y-r*1.6);x.lineTo(X,Y+r*1.6);x.stroke()}}
       now=null;shut=false;closed=0;
       if(res){const s=Object.fromEntries(res.categories.map(x=>[x.categoryName,x.score]));
         now=(s.eyeLookUpLeft+s.eyeLookUpRight-s.eyeLookDownLeft-s.eyeLookDownRight)/2;
@@ -137,7 +138,7 @@ $('cam').onclick=async()=>{
         if(d!==dir){dir=d;since=t}
         if(!d&&t-since>250)armed=true;
         holding=!!d&&armed;
-        $('eyes').textContent='Version 16. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+L.up.toFixed(2))+(blinkOn?'. Eyes closed '+closed.toFixed(2)+', needs 0.45':'');
+        $('eyes').textContent='Version 18. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+L.up.toFixed(2))+(blinkOn?'. Eyes closed '+closed.toFixed(2)+', needs 0.45':'');
         if(holding&&t-since>(resting?2000:$('hold').value*1000)){armed=false;holding=false;gesture(d)}
         if(!shut){shutAt=0;used=false}
         else if(blinkOn){shutAt||=t;
