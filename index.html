@@ -6,46 +6,65 @@ body{margin:0;padding:98px 16px 16px;background:#06182b;color:#f5f7fa;font:20px/
 #status{color:#a9c1d9}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;padding:6px;border:4px solid transparent}
 .row span{flex:1;min-width:2.2em;text-align:center;padding:10px;background:#12304f;font-size:1.6rem}
+.row.sugg span{background:#1d5c4a}
 .row.on{border-color:#ffd23f}
 .row span.on{background:#ffd23f;color:#06182b}
 button,input{font:inherit;padding:8px 14px}
 video{position:fixed;top:0;left:50%;width:120px;height:90px;object-fit:cover;transform:translateX(-50%) scaleX(-1)}
 </style></head><body>
-<div id="eyes">Version 7</div>
+<div id="eyes">Version 8</div>
 <div id="msg" aria-live="polite"></div>
 <p id="status">Press Start. Arrow up selects, arrow down goes back or deletes.</p>
 <div id="grid"></div>
-<p><button id="start">Start</button> <button id="cam">Use camera</button>
+<p><button id="start">Start</button> <button id="sug">Word suggestions: off</button> <button id="lng">عربي سوداني</button> <button id="cam">Use camera</button>
 <button id="u">▲ Up</button> <button id="d">▼ Down</button>
 <label>Seconds per step <input id="speed" type="number" value="1.8" min="0.8" max="6" step="0.2" style="width:4em"></label></p>
 <video id="video" muted playsinline></video>
 <script type="module">
 const $=id=>document.getElementById(id);
-const rows=[['Yes','No','Help','Pain'],['E','T','A','O','I','N'],['S','R','H','L','D','C'],['U','M','W','F','G','Y'],['P','B','V','K','J','X'],['Q','Z','Space','Speak','Clear','Rest']];
+const split=a=>a.map(x=>x.split(' '));
+const LANG={
+ en:{rows:split(['Yes No Help Pain','E T A O I N','S R H L D C','U M W F G Y','P B V K J X','Q Z Space Speak Clear Rest']),
+  words:'I want water help pain yes no thank you please the food sleep tired hot cold bathroom medicine doctor mom dad family head back turn me move breathe hard light fan close open TV call come stay here with am is it not my more stop good bad now later today tomorrow what when where who how are love hello have need feel sit up down'.split(' '),
+  say:{help:'I need help',pain:'I am in pain',empty:'Nothing typed',mid:'Look straight at the screen',up:'Look up and hold',down:'Look down and hold',ready:'Ready'}},
+ ar:{rows:split(['أيوه لا مساعدة وجع','ا ل ي م و ن','ت ب ر ه ة أ','د ع ك س ف ق','ح ج ش ص ط ى','ز خ ض غ ذ ث','إ آ ء ئ ؤ ظ','مسافة اتكلم امسح راحة']),
+  words:'أنا داير دايرة موية أكل وجع تعبان تعبانة نوم الحمام دوا الدكتور أمي أبوي أختي أخوي راسي ضهري بطني رقبتي نفسي سخانة برد المروحة النور أقفل أفتح التلفزيون القرآن الصلاة الحمد لله شكرا كيف تمام كويس شنو وين متين منو هسي بكرة الليلة تعال أقعد معاي غطيني ارفعني اقلبني شوية كتير ما'.split(' '),
+  say:{help:'أنا محتاج مساعدة',pain:'عندي وجع',empty:'ما في كلام مكتوب',mid:'عاين للشاشة طوالي',up:'عاين فوق وخليك',down:'عاين تحت وخليك',ready:'جاهز'}}};
+const CMD={Yes:'word',No:'word','أيوه':'word','لا':'word',Help:'help','مساعدة':'help',Pain:'pain','وجع':'pain',Space:'space','مسافة':'space',Speak:'speak','اتكلم':'speak',Clear:'clear','امسح':'clear',Rest:'rest','راحة':'rest'};
+let lang='en',suggest=false,rows=[];
 let text='',r=0,c=-1,running=false,resting=false,holding=false,last=0,loops=0,audio;
-rows.forEach(row=>{const d=document.createElement('div');d.className='row';row.forEach(k=>{const s=document.createElement('span');s.textContent=k;d.append(s)});$('grid').append(d)});
+function build(){
+  rows=LANG[lang].rows;
+  if(suggest){const part=text.split(' ').pop().toLowerCase();
+    const m=LANG[lang].words.filter(w=>w.toLowerCase().startsWith(part)&&w.toLowerCase()!==part).slice(0,4);
+    if(m.length){m.sugg=true;rows=[m,...rows]}}
+  $('grid').replaceChildren(...rows.map(row=>{const d=document.createElement('div');d.className='row'+(row.sugg?' sugg':'');row.forEach(k=>{const e=document.createElement('span');e.textContent=k;d.append(e)});return d}));
+  $('grid').dir=$('msg').dir=lang==='ar'?'rtl':'ltr';
+}
 function draw(){
   [...$('grid').children].forEach((d,i)=>{d.classList.toggle('on',running&&!resting&&i===r&&c<0);[...d.children].forEach((s,j)=>s.classList.toggle('on',running&&!resting&&i===r&&j===c))});
   $('msg').textContent=text;
 }
-const say=t=>{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))};
+const say=t=>{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=lang==='ar'?'ar-SA':'en-US';speechSynthesis.speak(u)};
 function beep(){for(let i=0;i<6;i++){const o=audio.createOscillator();o.frequency.value=880;o.connect(audio.destination);o.start(audio.currentTime+i*.5);o.stop(audio.currentTime+i*.5+.3)}}
-function choose(k){
-  if(k==='Yes'||k==='No')say(k);
-  else if(k==='Help'){beep();say('I need help')}
-  else if(k==='Pain')say('I am in pain');
-  else if(k==='Space')text+=' ';
-  else if(k==='Speak')say(text||'Nothing typed');
-  else if(k==='Clear')text='';
-  else if(k==='Rest'){resting=true;$('status').textContent='Resting. Hold eyes up for 2 seconds to resume.'}
+function choose(k,sugg){
+  const p=LANG[lang].say,cmd=sugg?'':CMD[k];
+  if(sugg)text=text.slice(0,text.lastIndexOf(' ')+1)+k+' ';
+  else if(cmd==='word')say(k);
+  else if(cmd==='help'){beep();say(p.help)}
+  else if(cmd==='pain')say(p.pain);
+  else if(cmd==='space')text+=' ';
+  else if(cmd==='speak')say(text||p.empty);
+  else if(cmd==='clear')text='';
+  else if(cmd==='rest'){resting=true;$('status').textContent='Resting. Hold eyes up for 2 seconds to resume.'}
   else text+=k;
 }
 function gesture(dir){
   if(!running)return;
   if(resting){if(dir==='up'){resting=false;$('status').textContent='Resumed.'}}
-  else if(dir==='up'){if(c<0)c=0;else{choose(rows[r][c]);r=0;c=-1}}
+  else if(dir==='up'){if(c<0)c=0;else{choose(rows[r][c],rows[r].sugg);r=0;c=-1;build()}}
   else if(c>=0)c=-1;
-  else text=text.slice(0,-1);
+  else{text=text.slice(0,-1);r=0;build()}
   loops=0;last=performance.now();draw();
 }
 setInterval(()=>{
@@ -55,6 +74,10 @@ setInterval(()=>{
   else{c=(c+1)%rows[r].length;if(c===0&&++loops>=2){c=-1;loops=0}}
   draw();
 },100);
+const reset=()=>{r=0;c=-1;last=performance.now();build();draw()};
+$('sug').onclick=()=>{suggest=!suggest;$('sug').textContent='Word suggestions: '+(suggest?'on':'off');reset()};
+$('lng').onclick=()=>{lang=lang==='en'?'ar':'en';text='';$('lng').textContent=lang==='en'?'عربي سوداني':'English';reset()};
+build();
 $('u').onclick=()=>gesture('up');$('d').onclick=()=>gesture('down');
 $('start').onclick=()=>{say(' ');audio??=new AudioContext();running=true;resting=false;r=0;c=-1;last=performance.now();document.activeElement.blur();draw()};
 addEventListener('keydown',e=>{const d={ArrowUp:'up',ArrowDown:'down'}[e.key];if(d){e.preventDefault();if(!e.repeat)gesture(d)}});
@@ -85,17 +108,17 @@ $('cam').onclick=async()=>{
         if(d!==dir){dir=d;since=t}
         if(!d&&t-since>250)armed=true;
         holding=!!d&&armed;
-        $('eyes').textContent='Version 7. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+limits.up.toFixed(2));
+        $('eyes').textContent='Version 8. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+limits.up.toFixed(2));
         if(holding&&t-since>(resting?2000:300)){armed=false;holding=false;gesture(d)}
       }
       requestAnimationFrame(frame);
     })();
     const wait=ms=>new Promise(f=>setTimeout(f,ms));
     const sample=async prompt=>{status(prompt);say(prompt);await wait(2500);collect=[];await wait(2000);const a=collect.sort((x,y)=>x-y);collect=null;if(!a.length)throw new Error('No face seen. Check lighting and camera position');return a[a.length>>1]};
-    const mid=await sample('Look straight at the screen'),up=await sample('Look up and hold'),down=await sample('Look down and hold');
+    const mid=await sample(LANG[lang].say.mid),up=await sample(LANG[lang].say.up),down=await sample(LANG[lang].say.down);
     if(up-mid<.08||mid-down<.15)throw new Error('Up and down were too close to straight ahead. Move the camera to eye level and try again');
     limits={up:mid+(up-mid)*.35,down:(mid+down)/2,upOff:mid+(up-mid)*.2,downOff:mid+(down-mid)*.3};
-    status('Calibrated. Press Start.');say('Ready');
+    status('Calibrated. Press Start.');say(LANG[lang].say.ready);
   }catch(e){status('Camera setup failed: '+e.message+'. Reload to retry. Arrow keys still work.')}
 };
 </script></body></html>
