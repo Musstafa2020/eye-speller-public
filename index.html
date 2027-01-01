@@ -31,7 +31,7 @@ button:disabled{opacity:.45}
 .row span{border-radius:10px}
 .row{border-radius:14px}
 </style></head><body>
-<div id="eyes">Version 20</div>
+<div id="eyes">Version 21</div>
 <div id="msg" aria-live="polite"></div>
 <p id="status">Press Start. Arrow up selects, arrow down goes back or deletes.</p>
 <div id="grid"></div>
@@ -102,7 +102,7 @@ const reset=()=>{r=0;c=-1;last=performance.now();build();draw()};
 $('sug').onclick=()=>{suggest=!suggest;$('sug').textContent='Word suggestions: '+(suggest?'on':'off');reset()};
 $('lng').onclick=()=>{lang=lang==='en'?'ar':'en';text='';$('lng').textContent=lang==='en'?'عربي سوداني':'English';reset()};
 $('blk').onclick=()=>{blinkOn=!blinkOn;$('blk').textContent='Blink to select: '+(blinkOn?'on':'off')};
-let drift=0,limits=null,calibrate=null,profiles={};
+let pos='No face seen',drift=0,limits=null,calibrate=null,profiles={};
 try{profiles=JSON.parse(localStorage.getItem('eyeProfiles'))||{}}catch{}
 const store=()=>{try{localStorage.setItem('eyeProfiles',JSON.stringify(profiles));return true}catch{return false}};
 function list(sel=''){$('prof').replaceChildren(new Option('No profile',''),...Object.keys(profiles).map(n=>new Option(n,n)));$('prof').value=sel}
@@ -135,11 +135,14 @@ $('cam').onclick=async()=>{
       const ov=$('ov'),x=ov.getContext('2d'),pts=out.faceLandmarks?.[0];
       if(ov.width!==v.videoWidth){ov.width=v.videoWidth;ov.height=v.videoHeight}
       x.clearRect(0,0,ov.width,ov.height);
+      if(!pts||!pts[468]||!pts[473])pos='No face seen';
+      else{const y=(pts[468].y+pts[473].y)/2,w=Math.abs(pts[468].x-pts[473].x);
+        pos=y<.25?'iPad too LOW: raise it':y>.6?'iPad too HIGH: lower it':w<.08?'Too far: move iPad closer':w>.35?'Too close: move iPad back':'Position is good';}
       if(pts){x.strokeStyle='#ffd23f';x.lineWidth=ov.width/250;for(const i of [468,473]){const p=pts[i];if(!p)continue;const X=p.x*ov.width,Y=p.y*ov.height,q=pts[i+1],r=q?Math.hypot(q.x*ov.width-X,q.y*ov.height-Y):ov.width/50;x.fillStyle='rgba(255,210,63,.35)';x.beginPath();x.arc(X,Y,r,0,7);x.fill();x.beginPath();x.arc(X,Y,r,0,7);x.moveTo(X-r*1.6,Y);x.lineTo(X+r*1.6,Y);x.moveTo(X,Y-r*1.6);x.lineTo(X,Y+r*1.6);x.stroke()}}
       now=null;shut=false;closed=0;
       if(res){const s=Object.fromEntries(res.categories.map(x=>[x.categoryName,x.score]));
         now=(s.eyeLookUpLeft+s.eyeLookUpRight-s.eyeLookDownLeft-s.eyeLookDownRight)/2;
-        closed=((s.eyeBlinkLeft||0)+(s.eyeBlinkRight||0))/2;shut=closed>(blinkOn?.45:.6);if(shut)seen=performance.now();else if(blinkOn&&performance.now()-seen<150)shut=true;collect?.push(now);if(document.body.classList.contains('cal'))$('cap').textContent=$('status').textContent+' · Reading '+now.toFixed(2);smooth=smooth===null?now:smooth*.5+now*.5;if(limits)now=smooth}
+        closed=((s.eyeBlinkLeft||0)+(s.eyeBlinkRight||0))/2;shut=closed>(blinkOn?.45:.6);if(shut)seen=performance.now();else if(blinkOn&&performance.now()-seen<150)shut=true;collect?.push(now);if(document.body.classList.contains('cal'))$('cap').textContent=pos+' · '+$('status').textContent+' · Reading '+now.toFixed(2);smooth=smooth===null?now:smooth*.5+now*.5;if(limits)now=smooth}
       if(limits){
         const t=performance.now();
         const m=limits.mid??0,adj=(v,id)=>limits.mid===undefined?v:m+(v-m)*$(id).value;
@@ -154,7 +157,7 @@ $('cam').onclick=async()=>{
         if(d!==dir){dir=d;since=t}
         if(!d&&t-since>250)armed=true;
         holding=!!d&&armed;
-        $('eyes').textContent='Version 20. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+L.up.toFixed(2))+(blinkOn?'. Eyes closed '+closed.toFixed(2)+', needs 0.45':'');
+        $('eyes').textContent='Version 21. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(pos==='Position is good'?'':'. '+pos)+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+L.up.toFixed(2))+(blinkOn?'. Eyes closed '+closed.toFixed(2)+', needs 0.45':'');
         if(holding&&t-since>(resting?2000:$('hold').value*1000)){armed=false;holding=false;gesture(d)}
         if(!shut){shutAt=0;used=false}
         else if(blinkOn){shutAt||=t;
@@ -168,6 +171,8 @@ $('cam').onclick=async()=>{
       drift=0;const old=limits;$('cam').disabled=true;running=false;limits=null;holding=false;draw();
       try{
         document.body.classList.add('cal');$('cap').textContent='';
+        let good=0;const from=performance.now();status('Check iPad position');
+        while(good<8&&performance.now()-from<20000){good=pos==='Position is good'?good+1:0;await wait(200)}
         const mid=await sample(LANG[lang].say.mid),up=await sample(LANG[lang].say.up),down=await sample(LANG[lang].say.down);
     if(up-mid<.08||mid-down<.15)throw new Error('Up and down were too close to straight ahead. Move the camera to eye level and try again');
     limits={mid,up:mid+(up-mid)*.35,down:(mid+down)/2,upOff:mid+(up-mid)*.2,downOff:mid+(down-mid)*.3};
