@@ -75,10 +75,16 @@ $('cam').onclick=async()=>{
         now=(s.eyeLookUpLeft+s.eyeLookUpRight-s.eyeLookDownLeft-s.eyeLookDownRight)/2;
         collect?.push(now)}
       if(limits){
-        const d=now===null?null:now>limits.up?'up':now<limits.down?'down':null;
-        if(d!==dir){dir=d;since=performance.now();if(!d){armed=true;last=since}}
+        const t=performance.now();
+        let d=null;
+        if(now!==null){
+          if(now>limits.up||(dir==='up'&&now>limits.upOff))d='up';
+          else if(now<limits.down||(dir==='down'&&now<limits.downOff))d='down';
+        }
+        if(d!==dir){dir=d;since=t}
+        if(!d&&t-since>250)armed=true;
         holding=!!d&&armed;
-        if(holding&&performance.now()-since>(resting?2000:400)){armed=false;holding=false;gesture(d)}
+        if(holding&&t-since>(resting?2000:400)){armed=false;holding=false;gesture(d)}
       }
       requestAnimationFrame(frame);
     })();
@@ -86,7 +92,7 @@ $('cam').onclick=async()=>{
     const sample=async prompt=>{status(prompt);say(prompt);await wait(2500);collect=[];await wait(2000);const a=collect.sort((x,y)=>x-y);collect=null;if(!a.length)throw new Error('No face seen. Check lighting and camera position');return a[a.length>>1]};
     const mid=await sample('Look straight at the screen'),up=await sample('Look up and hold'),down=await sample('Look down and hold');
     if(up-mid<.15||mid-down<.15)throw new Error('Up and down were too close to straight ahead. Move the camera to eye level and try again');
-    limits={up:(mid+up)/2,down:(mid+down)/2};
+    limits={up:(mid+up)/2,down:(mid+down)/2,upOff:mid+(up-mid)*.3,downOff:mid+(down-mid)*.3};
     status('Calibrated. Press Start.');say('Ready');
   }catch(e){status('Camera setup failed: '+e.message+'. Reload to retry. Arrow keys still work.')}
 };
