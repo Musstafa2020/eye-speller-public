@@ -10,9 +10,14 @@ body{margin:0;padding:98px 16px 16px;background:#06182b;color:#f5f7fa;font:20px/
 .row.on{border-color:#ffd23f}
 .row span.on{background:#ffd23f;color:#06182b}
 button,input,select{font:inherit;padding:8px 14px}
-video{position:fixed;top:0;left:50%;width:120px;height:90px;object-fit:cover;transform:translateX(-50%) scaleX(-1)}
+video,canvas#ov{position:fixed;top:0;left:50%;width:120px;height:90px;object-fit:cover;transform:translateX(-50%) scaleX(-1)}
+canvas#ov{pointer-events:none;background:none}
+body.cal video,body.cal canvas#ov{width:100vw;height:100%;object-fit:contain;background:#000;z-index:2}
+body.cal canvas#ov{background:none}
+#cap{display:none;position:fixed;bottom:0;left:0;right:0;z-index:2;text-align:center;background:#06182b;padding:8px;font-size:1.4rem}
+body.cal #cap{display:block}
 </style></head><body>
-<div id="eyes">Version 13</div>
+<div id="eyes">Version 16</div>
 <div id="msg" aria-live="polite"></div>
 <p id="status">Press Start. Arrow up selects, arrow down goes back or deletes.</p>
 <div id="grid"></div>
@@ -20,6 +25,8 @@ video{position:fixed;top:0;left:50%;width:120px;height:90px;object-fit:cover;tra
 <button id="u">▲ Up</button> <button id="d">▼ Down</button>
 <label>Seconds per step <input id="speed" type="number" value="1.8" min="0.8" max="6" step="0.2" style="width:4em"></label></p>
 <p><select id="prof" aria-label="Calibration profile"></select> <button id="save">Save profile</button> <button id="del">Delete profile</button></p>
+<p><label>Look up: <select id="eu"><option value="1">normal</option><option value=".75">easier</option><option value="1.4">harder</option></select></label> <label>Look down: <select id="ed"><option value="1">normal</option><option value=".75">easier</option><option value="1.4">harder</option></select></label> <label>Hold look (seconds) <input id="hold" type="number" value="0.3" min="0.2" max="2" step="0.1" style="width:4em"></label></p>
+<canvas id="ov"></canvas><div id="cap"></div>
 <video id="video" muted playsinline></video>
 <script type="module">
 const $=id=>document.getElementById(id);
@@ -79,15 +86,15 @@ const reset=()=>{r=0;c=-1;last=performance.now();build();draw()};
 $('sug').onclick=()=>{suggest=!suggest;$('sug').textContent='Word suggestions: '+(suggest?'on':'off');reset()};
 $('lng').onclick=()=>{lang=lang==='en'?'ar':'en';text='';$('lng').textContent=lang==='en'?'عربي سوداني':'English';reset()};
 $('blk').onclick=()=>{blinkOn=!blinkOn;$('blk').textContent='Blink to select: '+(blinkOn?'on':'off')};
-let limits=null,calibrate=null,profiles={};
+let drift=0,limits=null,calibrate=null,profiles={};
 try{profiles=JSON.parse(localStorage.getItem('eyeProfiles'))||{}}catch{}
 const store=()=>{try{localStorage.setItem('eyeProfiles',JSON.stringify(profiles));return true}catch{return false}};
 function list(sel=''){$('prof').replaceChildren(new Option('No profile',''),...Object.keys(profiles).map(n=>new Option(n,n)));$('prof').value=sel}
-function apply(){const p=profiles[$('prof').value];if(!p)return false;$('speed').value=p.speed;if(blinkOn!==p.blink)$('blk').click();if(calibrate)limits={...p.limits};return true}
+function apply(){const p=profiles[$('prof').value];if(!p)return false;$('speed').value=p.speed;$('eu').value=p.eu??1;$('ed').value=p.ed??1;$('hold').value=p.hold??.3;drift=0;if(blinkOn!==p.blink)$('blk').click();if(calibrate)limits={...p.limits};return true}
 $('prof').onchange=()=>{if(apply())$('status').textContent=calibrate?'Profile loaded. Press Start.':'Profile chosen. Tap Use camera.'};
 $('save').onclick=()=>{if(!limits){$('status').textContent='Calibrate with the camera before saving.';return}
   const n=prompt('Profile name',$('prof').value||'Profile 1')?.trim();if(!n)return;
-  profiles[n]={limits:{...limits},speed:$('speed').value,blink:blinkOn};const ok=store();list(n);$('status').textContent=ok?'Saved '+n+'.':'This browser would not save the profile.'};
+  profiles[n]={limits:{...limits},speed:$('speed').value,blink:blinkOn,eu:$('eu').value,ed:$('ed').value,hold:$('hold').value};const ok=store();list(n);$('status').textContent=ok?'Saved '+n+'.':'This browser would not save the profile.'};
 $('del').onclick=()=>{const n=$('prof').value;if(!n||!confirm('Delete '+n+'?'))return;delete profiles[n];store();list()};
 list();
 build();
@@ -107,23 +114,31 @@ $('cam').onclick=async()=>{
     const v=$('video');v.srcObject=await navigator.mediaDevices.getUserMedia({video:true});await v.play();
     let closed=0,seen=-1e9,shut=false,shutAt=0,used=false,smooth=null,now=null,collect=null,dir=null,since=0,armed=true;
     (function frame(){
-      const res=face.detectForVideo(v,performance.now()).faceBlendshapes?.[0];
+      const out=face.detectForVideo(v,performance.now()),res=out.faceBlendshapes?.[0];
+      const ov=$('ov'),x=ov.getContext('2d'),pts=out.faceLandmarks?.[0];
+      if(ov.width!==v.videoWidth){ov.width=v.videoWidth;ov.height=v.videoHeight}
+      x.clearRect(0,0,ov.width,ov.height);
+      if(pts){x.strokeStyle='#ffd23f';x.lineWidth=ov.width/250;for(const i of [468,473]){const p=pts[i];if(!p)continue;const X=p.x*ov.width,Y=p.y*ov.height,r=ov.width/50;x.beginPath();x.arc(X,Y,r,0,7);x.moveTo(X-r*1.6,Y);x.lineTo(X+r*1.6,Y);x.moveTo(X,Y-r*1.6);x.lineTo(X,Y+r*1.6);x.stroke()}}
       now=null;shut=false;closed=0;
       if(res){const s=Object.fromEntries(res.categories.map(x=>[x.categoryName,x.score]));
         now=(s.eyeLookUpLeft+s.eyeLookUpRight-s.eyeLookDownLeft-s.eyeLookDownRight)/2;
-        closed=((s.eyeBlinkLeft||0)+(s.eyeBlinkRight||0))/2;shut=closed>(blinkOn?.45:.6);if(shut)seen=performance.now();else if(blinkOn&&performance.now()-seen<150)shut=true;collect?.push(now);smooth=smooth===null?now:smooth*.5+now*.5;if(limits)now=smooth}
+        closed=((s.eyeBlinkLeft||0)+(s.eyeBlinkRight||0))/2;shut=closed>(blinkOn?.45:.6);if(shut)seen=performance.now();else if(blinkOn&&performance.now()-seen<150)shut=true;collect?.push(now);if(document.body.classList.contains('cal'))$('cap').textContent=$('status').textContent+' · Reading '+now.toFixed(2);smooth=smooth===null?now:smooth*.5+now*.5;if(limits)now=smooth}
       if(limits){
         const t=performance.now();
+        const m=limits.mid??0,adj=(v,id)=>limits.mid===undefined?v:m+(v-m)*$(id).value;
+        const L={up:adj(limits.up,'eu'),upOff:adj(limits.upOff,'eu'),down:adj(limits.down,'ed'),downOff:adj(limits.downOff,'ed')};
+        if(now!==null)now-=drift;
         let d=null;
         if(now!==null&&!shut){
-          if(now>limits.up||(dir==='up'&&now>limits.upOff))d='up';
-          else if(now<limits.down||(dir==='down'&&now<limits.downOff))d='down';
+          if(now>L.up||(dir==='up'&&now>L.upOff))d='up';
+          else if(now<L.down||(dir==='down'&&now<L.downOff))d='down';
+          else if(limits.mid!==undefined)drift=Math.max(-.06,Math.min(.06,drift+(now-m)*.005));
         }
         if(d!==dir){dir=d;since=t}
         if(!d&&t-since>250)armed=true;
         holding=!!d&&armed;
-        $('eyes').textContent='Version 13. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+limits.up.toFixed(2))+(blinkOn?'. Eyes closed '+closed.toFixed(2)+', needs 0.45':'');
-        if(holding&&t-since>(resting?2000:300)){armed=false;holding=false;gesture(d)}
+        $('eyes').textContent='Version 16. Eyes: '+(now===null?'no face':d||'centre')+(holding?' (paused)':'')+(now===null?'':'. Reading '+now.toFixed(2)+', up needs '+L.up.toFixed(2))+(blinkOn?'. Eyes closed '+closed.toFixed(2)+', needs 0.45':'');
+        if(holding&&t-since>(resting?2000:$('hold').value*1000)){armed=false;holding=false;gesture(d)}
         if(!shut){shutAt=0;used=false}
         else if(blinkOn){shutAt||=t;
           if(!used){holding=true;if(t-shutAt>(resting?2000:600)){used=true;holding=false;gesture('up')}}}
@@ -133,14 +148,15 @@ $('cam').onclick=async()=>{
     const wait=ms=>new Promise(f=>setTimeout(f,ms));
     const sample=async prompt=>{status(prompt);say(prompt);await wait(2500);collect=[];await wait(2000);const a=collect.sort((x,y)=>x-y);collect=null;if(!a.length)throw new Error('No face seen. Check lighting and camera position');return a[a.length>>1]};
     calibrate=async()=>{
-      const old=limits;$('cam').disabled=true;running=false;limits=null;holding=false;draw();
+      drift=0;const old=limits;$('cam').disabled=true;running=false;limits=null;holding=false;draw();
       try{
+        document.body.classList.add('cal');$('cap').textContent='';
         const mid=await sample(LANG[lang].say.mid),up=await sample(LANG[lang].say.up),down=await sample(LANG[lang].say.down);
     if(up-mid<.08||mid-down<.15)throw new Error('Up and down were too close to straight ahead. Move the camera to eye level and try again');
-    limits={up:mid+(up-mid)*.35,down:(mid+down)/2,upOff:mid+(up-mid)*.2,downOff:mid+(down-mid)*.3};
+    limits={mid,up:mid+(up-mid)*.35,down:(mid+down)/2,upOff:mid+(up-mid)*.2,downOff:mid+(down-mid)*.3};
     status('Calibrated. Press Start.');say(LANG[lang].say.ready);
       }catch(e){limits=old;status('Calibration failed: '+e.message+'. Tap Recalibrate to retry.')}
-      $('cam').disabled=false;
+      document.body.classList.remove('cal');$('cam').disabled=false;
     };
     $('cam').textContent='Recalibrate';
     if(apply()){$('cam').disabled=false;status('Profile loaded. Press Start.')}else await calibrate();
